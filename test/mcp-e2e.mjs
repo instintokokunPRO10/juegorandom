@@ -1,0 +1,26 @@
+// Prueba de extremo a extremo: navegador headless + cliente MCP real
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { createRequire } from 'node:module';
+import fs from 'node:fs';
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const out = process.argv[2] || 'exports';
+const browser = await chromium.launch({ args: ['--use-gl=swiftshader', '--enable-unsafe-swiftshader'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+const client = new Client({ name: 'test', version: '1.0.0' });
+await client.connect(new StdioClientTransport({ command: 'node', args: ['server/mcp.js'], env: { ...process.env, FORJA_NO_BROWSER: '1' } }));
+await page.goto('http://localhost:7777'); await page.waitForTimeout(2000);
+const tools = await client.listTools(); console.log('tools:', tools.tools.map(t => t.name).join(', '));
+const docs = await client.callTool({ name: 'get_api_docs', arguments: {} }); console.log('docs chars:', docs.content[0].text.length);
+const r = await client.callTool({ name: 'run_script', arguments: { code: `api.clear(); const t = api.add('torus',{name:'Anillo', position:[0,1,0], material:'oro'}); api.add('cube',{name:'Base', width:3, height:0.2, depth:3, position:[0,0.1,0], material:'madera'}).bevel(0.03); return api.objects();`, capture: ['persp', 'top'] } });
+console.log('run_script:', r.content[0].text.slice(0, 200), '| images:', r.content.filter(c => c.type === 'image').length);
+const img = r.content.find(c => c.type === 'image'); if (img) fs.writeFileSync(out + '/mcp_shot.jpg', Buffer.from(img.data, 'base64'));
+const a = await client.callTool({ name: 'add_object', arguments: { type: 'cylinder', name: 'Poste', position: [1, 0.5, 1], params: { radius: 0.1, depth: 1 }, material: 'cromo' } }); console.log('add_object:', a.isError ? a.content[0].text : 'ok');
+const m = await client.callTool({ name: 'mesh_operation', arguments: { name: 'Poste', op: 'extrude', args: ['top', 0.3] } }); console.log('mesh_operation:', m.isError ? m.content[0].text : 'ok');
+const s = await client.callTool({ name: 'sculpt', arguments: { name: 'Anillo', brush: 'inflate', points: [[1, 1, 0]], radius: 0.3, strength: 0.5 } }); console.log('sculpt:', s.isError ? s.content[0].text : 'ok');
+const b = await client.callTool({ name: 'boolean', arguments: { base: 'Base', cutter: 'Poste', operation: 'difference' } }); console.log('boolean:', b.isError ? b.content[0].text : 'ok');
+const e = await client.callTool({ name: 'export_model', arguments: { format: 'glb', filename: out + '/test_mcp' } }); console.log('export:', e.content[0].text);
+const bad = await client.callTool({ name: 'run_script', arguments: { code: 'api.get("NoExiste")' } }); console.log('error handling:', bad.isError, bad.content[0].text.split('\n')[0]);
+const sc = await client.callTool({ name: 'get_scene', arguments: {} }); console.log('scene objects:', JSON.parse(sc.content[0].text).objects.map(o => o.name).join(', '));
+await client.close(); await browser.close();

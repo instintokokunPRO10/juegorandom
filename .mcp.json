@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "forja3d": {
+      "command": "node",
+      "args": ["server/mcp.js"]
+    }
+  }
+}
